@@ -4,7 +4,6 @@ Uses the already downloaded GADM shapefile
 """
 
 import os
-import json
 
 # Try geopandas first
 try:

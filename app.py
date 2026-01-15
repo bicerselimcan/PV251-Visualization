@@ -2,9 +2,17 @@
 Czechia Road Safety Dashboard
 Main Dash application for interactive road accident analysis
 """
+import json
+import os
 
 import dash
+import dash_mantine_components as dmc
 from dash import Dash, html
+
+
+# First load geojson data for regions
+
+
 
 external_scripts = [{'src': 'https://cdn.tailwindcss.com'}]
 
@@ -12,36 +20,16 @@ external_scripts = [{'src': 'https://cdn.tailwindcss.com'}]
 app = Dash(__name__,use_pages=True,external_scripts=external_scripts)
 app.title = "Czechia Road Safety Dashboard"
 # Browser tab title
-app.layout = html.Div([
-    dash.page_container
-], className="font-sans")
-# Custom HTML template for consistent font rendering
-#app.index_string =
-'''
-<!DOCTYPE html>
-<html>
-    <head>
-        {%metas%}
-        <title>{%title%}</title>
-        {%favicon%}
-        {%css%}
-        <style>
-            body {
-                margin: 0;
-                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-            }
-        </style>
-    </head>
-    <body>
-        {%app_entry%}
-        <footer>
-            {%config%}
-            {%scripts%}
-            {%renderer%}
-        </footer>
-    </body>
-</html>
-'''
+
+app.layout = dmc.MantineProvider(
+    html.Div(
+        className="font-sans h-screen w-screen flex flex-col overflow-hidden",
+        children=[
+            dash.page_container
+        ],
+    )
+)
+
 
 
 # Expose server for gunicorn

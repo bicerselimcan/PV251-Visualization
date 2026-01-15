@@ -15,8 +15,9 @@ SELECTED_REGION_STORAGE='selected-region'
 MAP_VIEW_MODE_STORAGE='map-view-mode'
 
 # Map
-MAP_PLOT='map-plot'
 REGIONAL_DETAILS='regional-details'
+MAP_REGIONAL_LAYER='map-regional-layer'
+MAP_CLUSTERING_LAYER='map-clustering-layer'
 
 # Charts
 ROAD_TYPE_CHART="road-type-chart"
