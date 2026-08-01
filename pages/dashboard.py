@@ -3,6 +3,7 @@ import pandas as pd
 from dash import html, dcc, Output, Input, callback, State
 
 # Import views
+from components.dashboard_views.header_view import render_header
 from components.dashboard_views.charts_view import render_charts_view
 from components.dashboard_views.filters_view import render_filters_view, render_content
 from components.dashboard_views.map_view import render_map_view
@@ -22,8 +23,6 @@ from utils.utils import load_geojson
 print("Loading data...")
 df = load_and_process_data()
 print(f"Data loaded: {len(df)} records")
-print(f"Columns: {df.columns.tolist()}")
-print(f"Sample data:\n{df.head()}")
 
 # Extract unique values for filter dropdowns
 regions = sorted([r for r in df['region'].unique() if pd.notna(r)])
@@ -35,10 +34,14 @@ weather_conditions = sorted([w for w in df['weather'].unique() if pd.notna(w)])
 dash.register_page(__name__, path='/', name="Dashboard")
 
 layout = html.Div(
-  className="flex flex-col h-dvh w-full lg:overflow-y-none",
+  className="flex flex-col h-screen w-full overflow-hidden bg-slate-900",
   children=[
+    # Top Header Component with KPIs
+    render_header(),
+
+    # Main Grid Layout
     html.Div(
-      className="relative w-full flex-grow min-h-0 h-full flex flex-col overflow-y-auto lg:overflow-hidden lg:grid lg:grid-cols-12",
+      className="relative w-full flex-grow min-h-0 flex flex-col overflow-y-auto lg:overflow-hidden lg:grid lg:grid-cols-12 bg-slate-50",
       children=[
         render_filters_view(df, regions, weather_conditions, road_types, accident_types, vehicle_types),
         render_map_view(),
@@ -46,20 +49,15 @@ layout = html.Div(
       ],
     ),
 
-    # Client-side storage for a selected region (used for drill-down)
+    # Client-side storage
     dcc.Store(id=SELECTED_REGION_STORAGE, data=None),
-    # Client-side storage for map view mode ('region' or 'individual')
     dcc.Store(id=MAP_VIEW_MODE_STORAGE, data='region')
   ]
 )
 
-
-# Callback: Reset all filters to default values
-
 @callback(
   [Output(FILTER_REGION, 'value'),
-   Output(FILTER_DATE, 'start_date'),
-   Output(FILTER_DATE, 'end_date'),
+   Output(FILTER_DATE, 'value'),
    Output(FILTER_WEATHER, 'value'),
    Output(FILTER_ROAD_TYPE, 'value'),
    Output(FILTER_ACCIDENT_TYPE, 'value'),
@@ -70,28 +68,20 @@ layout = html.Div(
   prevent_initial_call=True
 )
 def reset_filters(n_clicks):
-  # Reset all filters when button clicked
   if n_clicks > 0:
-    return ('all',
-            df['date'].min() if 'date' in df.columns and df['date'].notna().any() else None,
-            df['date'].max() if 'date' in df.columns and df['date'].notna().any() else None,
-            'all', 'all', 'all', 'all',
-            [int(df['age'].min()) if 'age' in df.columns and df['age'].notna().any() else 18,
-             int(df['age'].max()) if 'age' in df.columns and df['age'].notna().any() else 80],
-            None)
+    min_date = df['date'].min() if 'date' in df.columns and df['date'].notna().any() else None
+    max_date = df['date'].max() if 'date' in df.columns and df['date'].notna().any() else None
+    min_age = int(df['age'].min()) if 'age' in df.columns and df['age'].notna().any() else 18
+    max_age = int(df['age'].max()) if 'age' in df.columns and df['age'].notna().any() else 80
+
+    return ('all', [min_date, max_date], 'all', 'all', 'all', 'all', [min_age, max_age], None)
   return dash.no_update
 
-
-
-
-
-# Callback: Update map view mode based on checkbox state
 @callback(
   Output(MAP_VIEW_MODE_STORAGE, 'data'),
   [Input(FILTER_SHOW_INDIVIDUAL, 'checked')]
 )
 def update_map_view_mode(show_individual):
-  # Returns 'individual' if checked, 'region' otherwise
   return 'individual' if show_individual else 'region'
 
 @callback(
@@ -101,19 +91,21 @@ def update_map_view_mode(show_individual):
 )
 def update_filters_view(screen_size):
     is_mobile = screen_size['is_mobile']
-    return [render_content(is_mobile,df, regions, weather_conditions,road_types, accident_types, vehicle_types)]
+    return [render_content(is_mobile, df, regions, weather_conditions, road_types, accident_types, vehicle_types)]
 
-
-# Main callback: Updates all visualizations when filters change
-# All charts and map update simultaneously (global linking)
+# Main callback: Updates all visualizations + top KPI metric counters
 @callback(
   [Output(ROAD_TYPE_CHART, 'spec'),
    Output(COLLISION_CHART, 'spec'),
    Output(CAR_BRAND_CHART, 'spec'),
    Output(SANKEY_CHART, 'figure'),
    Output(REGIONAL_DETAILS, 'children'),
-   Output(MAP_REGIONAL_LAYER,"data"),
-   Output(MAP_CLUSTERING_LAYER,"data")
+   Output(MAP_REGIONAL_LAYER, "data"),
+   Output(MAP_CLUSTERING_LAYER, "data"),
+   Output("kpi-total-incidents", "children"),
+   Output("kpi-total-fatalities", "children"),
+   Output("kpi-total-serious", "children"),
+   Output("kpi-avg-age", "children")
   ],
   [Input(FILTER_REGION, 'value'),
    Input(FILTER_DATE, 'value'),
@@ -128,55 +120,66 @@ def update_filters_view(screen_size):
 def update_dashboard(region, date_range, weather, road_type, accident_type,
                      vehicle_type, age_range, selected_region, map_view_mode):
   selected_region = normalize_region_name(selected_region)
-  
   show_individual = (map_view_mode == 'individual')
 
-  filtered_df = get_filtered_data(df, region, date_range[0], date_range[1], weather,
+  start_date = date_range[0] if isinstance(date_range, (list, tuple)) and len(date_range) > 0 else None
+  end_date = date_range[1] if isinstance(date_range, (list, tuple)) and len(date_range) > 1 else None
+
+  filtered_df = get_filtered_data(df, region, start_date, end_date, weather,
                                   road_type, accident_type, vehicle_type, age_range, selected_region)
+
+  # KPI calculations
+  total_incidents = len(filtered_df)
+  total_fatalities = filtered_df['severity'].value_counts().get('Fatal', 0) if total_incidents > 0 else 0
+  total_serious = filtered_df['severity'].value_counts().get('Serious', 0) if total_incidents > 0 else 0
+  avg_age_val = filtered_df['age'].mean() if total_incidents > 0 and 'age' in filtered_df.columns and filtered_df['age'].notna().any() else 0.0
+
+  kpi_incidents_str = f"{total_incidents:,}"
+  kpi_fatalities_str = f"{total_fatalities:,}"
+  kpi_serious_str = f"{total_serious:,}"
+  kpi_avg_age_str = f"{avg_age_val:.1f} yrs" if avg_age_val > 0 else "N/A"
 
   geojson_cluster = None
   regional_details = html.Div()
 
-  if selected_region:
-    # Calculate statistics for a selected region
-    # filtered_df is already filtered by selected_region
-    region_data = filtered_df
-    region_length = len(region_data)
-    if region_length > 0:
-      total_accidents = region_length
-      fatalities = region_data['severity'].value_counts().get('Fatal', 0)
-      serious = region_data['severity'].value_counts().get('Serious', 0)
-      slight = region_data['severity'].value_counts().get('Slight', 0)
-      avg_age = region_data['age'].mean() if 'age' in region_data.columns and region_data['age'].notna().any() else None
-      top_road_type = region_data['road_type'].mode()[0] if len(region_data['road_type'].mode()) > 0 else 'N/A'
-      top_brand = region_data['car_brand'].mode()[0] if 'car_brand' in region_data.columns and len(
-        region_data['car_brand'].mode()) > 0 else 'N/A'
+  if selected_region and total_incidents > 0:
+      fatalities = filtered_df['severity'].value_counts().get('Fatal', 0)
+      serious = filtered_df['severity'].value_counts().get('Serious', 0)
+      slight = filtered_df['severity'].value_counts().get('Slight', 0)
+      avg_age = filtered_df['age'].mean() if 'age' in filtered_df.columns and filtered_df['age'].notna().any() else None
+      top_road_type = filtered_df['road_type'].mode()[0] if len(filtered_df['road_type'].mode()) > 0 else 'N/A'
+      top_brand = filtered_df['car_brand'].mode()[0] if 'car_brand' in filtered_df.columns and len(filtered_df['car_brand'].mode()) > 0 else 'N/A'
+      
       if not show_individual:
-        regional_details = render_regional_view(selected_region, total_accidents, fatalities, serious, slight, avg_age,
-                                              top_road_type, top_brand)
+        regional_details = render_regional_view(selected_region, total_incidents, fatalities, serious, slight, avg_age, top_road_type, top_brand)
 
-
-  # Create update to GeoJSON to add density
   if not show_individual:
-    # We need data filtered by dropdowns but NOT by map selection (to show context on map)
     if selected_region:
-         filtered_without_region = get_filtered_data(df, region, date_range[0], date_range[1], weather,
+         filtered_without_region = get_filtered_data(df, region, start_date, end_date, weather,
                                                 road_type, accident_type, vehicle_type, age_range, None)
     else:
          filtered_without_region = filtered_df
          
     geojson_region = get_geojson_region(filtered_without_region)
   else:
-    # If showing individual, we need the base geojson for the map layer
     geojson_region = load_geojson()
     geojson_cluster = get_geojson_cluster(filtered_df)
 
-  # Create all visualizations with filtered data
   road_type_fig = create_road_type_chart(filtered_df)
   collision_fig = create_collision_chart(filtered_df)
   car_brand_fig = create_car_brand_chart(filtered_df)
   sankey_fig = create_sankey_diagram(filtered_df)
 
   return (
-    road_type_fig.to_dict(format="vega"), collision_fig.to_dict(format="vega"), car_brand_fig.to_dict(format="vega"), sankey_fig,regional_details,geojson_region, geojson_cluster
-   )
+    road_type_fig.to_dict(format="vega"),
+    collision_fig.to_dict(format="vega"),
+    car_brand_fig.to_dict(format="vega"),
+    sankey_fig,
+    regional_details,
+    geojson_region,
+    geojson_cluster,
+    kpi_incidents_str,
+    kpi_fatalities_str,
+    kpi_serious_str,
+    kpi_avg_age_str
+  )
